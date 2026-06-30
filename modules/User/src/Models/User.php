@@ -8,6 +8,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Filament\Models\Contracts\FilamentUser;
 use Spatie\Permission\Traits\HasRoles;
+use Modules\Blog\Models\Blog;
 
 class User extends Authenticatable implements FilamentUser, MustVerifyEmail
 {
@@ -82,5 +83,10 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail
             'warehouse' => $this->hasRole(['Super Admin', 'Admin', 'Warehouse Staff']),
             default => false,
         };
+    }
+
+    public function blogPosts(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(Blog::class);
     }
 }

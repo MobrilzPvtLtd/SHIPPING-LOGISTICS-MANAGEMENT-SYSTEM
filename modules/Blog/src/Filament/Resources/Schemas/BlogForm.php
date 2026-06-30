@@ -24,7 +24,7 @@ class BlogForm
                         TextInput::make('title')
                             ->required()
                             ->live(onBlur: true)
-                            ->afterStateUpdated(fn (string $operation, $state, callable $set) => 
+                            ->afterStateUpdated(fn (string $operation, $state, callable $set) =>
                                 $operation === 'create' ? $set('slug', Str::slug($state)) : null
                             )
                             ->helperText('Enter title in English, Hindi, and Arabic'),
@@ -49,8 +49,7 @@ class BlogForm
 
                 Section::make('Publishing')
                     ->schema([
-                        Select::make('user_id')
-                            ->label('Author')
+                        Select::make('author_id')
                             ->relationship('author', 'name')
                             ->required()
                             ->searchable()
