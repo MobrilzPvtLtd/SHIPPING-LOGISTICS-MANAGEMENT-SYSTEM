@@ -47,6 +47,13 @@ class Shipment extends Model
         'signer_name',
         'signature_data',
         'signature_date',
+        'what_shipping',
+        'expected_arrival_date',
+        'number_of_boxes',
+        'number_of_suppliers',
+        'document_forwarding_option',
+        'invoice_files',
+        'tracking_numbers',
     ];
 
     protected $casts = [
@@ -55,6 +62,9 @@ class Shipment extends Model
         'commodities' => 'array',
         'bill_of_lading_data' => 'array',
         'excise_tax_data' => 'array',
+        'expected_arrival_date' => 'date',
+        'invoice_files' => 'array',
+        'tracking_numbers' => 'array',
     ];
 
     public function user()

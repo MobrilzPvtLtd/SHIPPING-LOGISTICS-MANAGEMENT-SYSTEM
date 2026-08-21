@@ -36,10 +36,22 @@ class ShipmentController extends Controller
     {
         abort_unless(auth()->user()->can('create-shipments'), 403);
 
+        $hasCommercialInvoice = $request->boolean('create_commercial_invoice');
+
         $validated = $request->validate([
-            'invoice_date' => ['required', 'date'],
+            'what_shipping' => ['required', 'string'],
+            'expected_arrival_date' => ['required', 'date'],
+            'number_of_boxes' => ['required', 'integer', 'min:1'],
+            'number_of_suppliers' => ['required', 'integer', 'min:1'],
+            'document_forwarding_option' => ['required', 'string', 'in:broker,email,clearance'],
+            'invoice_files' => ['nullable', 'array'],
+            'invoice_files.*' => ['file', 'mimes:pdf,jpg,jpeg,png,tiff'],
+            'tracking_numbers' => ['nullable', 'array'],
+            'tracking_numbers.*' => ['nullable', 'string', 'max:255'],
+
+            // Commercial Invoice fields (validated if create_commercial_invoice is true)
+            'invoice_date' => [$hasCommercialInvoice ? 'required' : 'nullable', 'date'],
             'invoice_number' => ['nullable', 'string', 'max:255'],
-            'invoice_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,tiff'],
             'exporter_name' => ['nullable', 'string', 'max:255'],
             'exporter_address' => ['nullable', 'string'],
             'exporter_city_zip' => ['nullable', 'string', 'max:255'],
@@ -61,8 +73,8 @@ class ShipmentController extends Controller
             'awb_bl_number' => ['nullable', 'string', 'max:255'],
             'currency' => ['nullable', 'string', 'max:10'],
             'terms_of_sale' => ['nullable', 'string'],
-            'commodity_description' => ['required', 'array', 'min:1'],
-            'commodity_description.*' => ['required', 'string'],
+            'commodity_description' => [$hasCommercialInvoice ? 'required' : 'nullable', 'array'],
+            'commodity_description.*' => ['nullable', 'string'],
             'hs_code' => ['nullable', 'array'],
             'hs_code.*' => ['nullable', 'string', 'max:255'],
             'country_of_manufacture' => ['nullable', 'array'],
@@ -84,37 +96,76 @@ class ShipmentController extends Controller
             'signature_date' => ['nullable', 'date'],
         ]);
 
+        $hasUploadedInvoices = $request->hasFile('invoice_files');
+        if (! $hasUploadedInvoices && ! $hasCommercialInvoice) {
+            return back()->withInput()->withErrors([
+                'invoice_files' => 'You must upload an invoice or create a commercial invoice.',
+            ]);
+        }
+
+        $user = Auth::user();
+        $accountNumber = $user->account_number ?: 'ACC-' . str_pad($user->id, 6, '0', STR_PAD_LEFT);
+        $customerName = \Illuminate\Support\Str::slug($user->name, '_');
+        if (empty($customerName)) {
+            $customerName = 'user_' . $user->id;
+        }
+        $shipmentDate = date('Y-m-d');
+        $folderPath = "shipments/{$accountNumber}_{$customerName}/{$shipmentDate}";
+
+        $invoiceFiles = [];
+        if ($request->hasFile('invoice_files')) {
+            foreach ($request->file('invoice_files') as $file) {
+                if ($file->isValid()) {
+                    $invoiceFiles[] = $file->store($folderPath, 'public');
+                }
+            }
+        }
+
+        $trackingNumbers = [];
+        if ($request->has('tracking_numbers')) {
+            $trackingNumbers = array_filter(
+                array_map('trim', (array) $request->input('tracking_numbers')),
+                fn($val) => $val !== ''
+            );
+        }
+
         $commodities = [];
-        foreach ($validated['commodity_description'] as $index => $description) {
-            if (trim($description) === '') {
-                continue;
+        if ($hasCommercialInvoice && !empty($validated['commodity_description'])) {
+            foreach ($validated['commodity_description'] as $index => $description) {
+                if (trim($description) === '') {
+                    continue;
+                }
+
+                $commodities[] = [
+                    'commodity_description' => $description,
+                    'hs_code' => $validated['hs_code'][$index] ?? null,
+                    'country_of_manufacture' => $validated['country_of_manufacture'][$index] ?? null,
+                    'quantity' => $validated['quantity'][$index] ?? null,
+                    'uom' => $validated['uom'][$index] ?? null,
+                    'unit_price' => $validated['unit_price'][$index] ?? null,
+                    'line_total' => $validated['line_total'][$index] ?? null,
+                ];
             }
 
-            $commodities[] = [
-                'commodity_description' => $description,
-                'hs_code' => $validated['hs_code'][$index] ?? null,
-                'country_of_manufacture' => $validated['country_of_manufacture'][$index] ?? null,
-                'quantity' => $validated['quantity'][$index] ?? null,
-                'uom' => $validated['uom'][$index] ?? null,
-                'unit_price' => $validated['unit_price'][$index] ?? null,
-                'line_total' => $validated['line_total'][$index] ?? null,
-            ];
-        }
-
-        if (empty($commodities)) {
-            return back()->withInput()->withErrors(['commodity_description' => 'At least one commodity row is required.']);
-        }
-
-        $path = null;
-        if ($request->hasFile('invoice_file')) {
-            $path = $request->file('invoice_file')->store('shipments/invoices', 'public');
+            if (empty($commodities)) {
+                return back()->withInput()->withErrors(['commodity_description' => 'At least one commodity row is required when creating a commercial invoice.']);
+            }
         }
 
         $shipment = Shipment::create([
             'user_id' => Auth::id(),
-            'invoice_date' => $validated['invoice_date'],
+            'what_shipping' => $validated['what_shipping'],
+            'expected_arrival_date' => $validated['expected_arrival_date'],
+            'number_of_boxes' => $validated['number_of_boxes'],
+            'number_of_suppliers' => $validated['number_of_suppliers'],
+            'document_forwarding_option' => $validated['document_forwarding_option'],
+            'invoice_files' => $invoiceFiles,
+            'tracking_numbers' => array_values($trackingNumbers),
+            'invoice_file_path' => count($invoiceFiles) > 0 ? $invoiceFiles[0] : null,
+
+            // Commercial Invoice fields
+            'invoice_date' => $validated['invoice_date'] ?? null,
             'invoice_number' => $validated['invoice_number'] ?? null,
-            'invoice_file_path' => $path,
             'exporter_name' => $validated['exporter_name'] ?? null,
             'exporter_address' => $validated['exporter_address'] ?? null,
             'exporter_city_zip' => $validated['exporter_city_zip'] ?? null,
@@ -136,7 +187,7 @@ class ShipmentController extends Controller
             'awb_bl_number' => $validated['awb_bl_number'] ?? null,
             'currency' => $validated['currency'] ?? null,
             'terms_of_sale' => $validated['terms_of_sale'] ?? null,
-            'commodities' => $commodities,
+            'commodities' => count($commodities) > 0 ? $commodities : null,
             'subtotal_amount' => $validated['subtotal_amount'] ?? null,
             'freight_cost' => $validated['freight_cost'] ?? null,
             'insurance_cost' => $validated['insurance_cost'] ?? null,
@@ -147,6 +198,58 @@ class ShipmentController extends Controller
         ]);
 
         return redirect()->route('shipments.show', $shipment)->with('status', 'Shipment created successfully.');
+    }
+
+    public function addDocuments(Request $request, Shipment $shipment)
+    {
+        abort_unless(auth()->user()->can('create-shipments'), 403);
+        if (! auth()->user()->hasRole(['Super Admin', 'Admin', 'Warehouse Staff']) && $shipment->user_id !== Auth::id()) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'invoice_files' => ['nullable', 'array'],
+            'invoice_files.*' => ['file', 'mimes:pdf,jpg,jpeg,png,tiff'],
+            'tracking_numbers' => ['nullable', 'array'],
+            'tracking_numbers.*' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $user = $shipment->user;
+        $accountNumber = $user->account_number ?: 'ACC-' . str_pad($user->id, 6, '0', STR_PAD_LEFT);
+        $customerName = \Illuminate\Support\Str::slug($user->name, '_');
+        if (empty($customerName)) {
+            $customerName = 'user_' . $user->id;
+        }
+
+        // Use the original invoice date or shipment creation date to keep files in the correct subfolder
+        $shipmentDate = $shipment->invoice_date ? $shipment->invoice_date->format('Y-m-d') : $shipment->created_at->format('Y-m-d');
+        $folderPath = "shipments/{$accountNumber}_{$customerName}/{$shipmentDate}";
+
+        $currentInvoices = $shipment->invoice_files ?: [];
+        if ($request->hasFile('invoice_files')) {
+            foreach ($request->file('invoice_files') as $file) {
+                if ($file->isValid()) {
+                    $currentInvoices[] = $file->store($folderPath, 'public');
+                }
+            }
+        }
+
+        $currentTracking = $shipment->tracking_numbers ?: [];
+        if ($request->has('tracking_numbers')) {
+            $newTracking = array_filter(
+                array_map('trim', (array) $request->input('tracking_numbers')),
+                fn($val) => $val !== ''
+            );
+            $currentTracking = array_values(array_unique(array_merge($currentTracking, $newTracking)));
+        }
+
+        $shipment->update([
+            'invoice_files' => $currentInvoices,
+            'tracking_numbers' => $currentTracking,
+            'invoice_file_path' => count($currentInvoices) > 0 ? $currentInvoices[0] : $shipment->invoice_file_path,
+        ]);
+
+        return redirect()->route('shipments.show', $shipment)->with('status', 'Documents added successfully.');
     }
 
     public function show(Shipment $shipment)

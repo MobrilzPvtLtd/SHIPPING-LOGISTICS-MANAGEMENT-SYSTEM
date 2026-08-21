@@ -42,14 +42,53 @@ class ShipmentResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->schema([
-            Section::make('Shipment Details')
+            Section::make('Shipment Info')
+                ->schema([
+                    Grid::make(2)->schema([
+                        Forms\Components\TextInput::make('what_shipping')
+                            ->required()
+                            ->maxLength(255),
+                        Forms\Components\DatePicker::make('expected_arrival_date')
+                            ->required(),
+                        Forms\Components\TextInput::make('number_of_boxes')
+                            ->integer()
+                            ->required(),
+                        Forms\Components\TextInput::make('number_of_suppliers')
+                            ->integer()
+                            ->required(),
+                        Forms\Components\Select::make('document_forwarding_option')
+                            ->options([
+                                'broker' => 'Option 1: Broker',
+                                'email' => 'Option 2: Email',
+                                'clearance' => 'Option 3: Clear for you',
+                            ])
+                            ->required(),
+                        Forms\Components\Select::make('user_id')
+                            ->relationship('user', 'name')
+                            ->required()
+                            ->searchable(),
+                    ]),
+                    Forms\Components\FileUpload::make('invoice_files')
+                        ->multiple()
+                        ->disk('public')
+                        ->directory('shipments')
+                        ->label('Invoice Files')
+                        ->columnSpanFull(),
+                    Forms\Components\Repeater::make('tracking_numbers')
+                        ->simple(
+                            Forms\Components\TextInput::make('tracking_number')
+                                ->placeholder('Enter tracking number')
+                        )
+                        ->label('Tracking Numbers')
+                        ->columnSpanFull(),
+                ]),
+
+            Section::make('Shipment Details (Commercial Invoice)')
                 ->schema([
                     Grid::make(2)->schema([
                     Forms\Components\TextInput::make('invoice_number')
-                        ->required()
                         ->maxLength(255),
-                    Forms\Components\DatePicker::make('invoice_date')
-                        ->required(),
+                    Forms\Components\DatePicker::make('invoice_date'),
                     Forms\Components\TextInput::make('exporter_name')
                         ->maxLength(255),
                     Forms\Components\TextInput::make('consignee_name')
@@ -57,10 +96,6 @@ class ShipmentResource extends Resource
                     Forms\Components\TextInput::make('total_invoice_value')
                         ->numeric()
                         ->maxLength(255),
-                    Forms\Components\Select::make('user_id')
-                        ->relationship('user', 'name')
-                        ->required()
-                        ->searchable(),
                 ]),
                 Forms\Components\Textarea::make('exporter_address')
                     ->columnSpan('full'),
@@ -133,10 +168,27 @@ class ShipmentResource extends Resource
     {
         return $table
             ->columns([
+                Tables\Columns\TextColumn::make('id')
+                    ->label('ID')
+                    ->sortable(),
+                Tables\Columns\TextColumn::make('user.name')
+                    ->label('Customer')
+                    ->sortable()
+                    ->searchable(),
+                Tables\Columns\TextColumn::make('what_shipping')
+                    ->label('Shipping Goods')
+                    ->searchable()
+                    ->sortable(),
+                Tables\Columns\TextColumn::make('expected_arrival_date')
+                    ->label('Expected Arrival')
+                    ->date()
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('invoice_number')
+                    ->label('Invoice No')
                     ->searchable()
                     ->sortable(),
                 Tables\Columns\TextColumn::make('invoice_date')
+                    ->label('Invoice Date')
                     ->date()
                     ->sortable(),
                 Tables\Columns\IconColumn::make('bol_filled')
@@ -161,9 +213,6 @@ class ShipmentResource extends Resource
                     ->searchable()
                     ->sortable(),
                 Tables\Columns\TextColumn::make('total_invoice_value')
-                    ->sortable(),
-                Tables\Columns\TextColumn::make('user.name')
-                    ->label('Owner')
                     ->sortable(),
                 Tables\Columns\TextColumn::make('created_at')
                     ->dateTime()
